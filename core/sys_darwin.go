@@ -49,7 +49,7 @@ func PrefixToMaskString(p netip.Prefix) string {
 	return net.IP(mask).String()
 }
 
-func ConfigureRoute(logger *slog.Logger, dev polyamide.HostDevice, itfName string, route netip.Prefix) error {
+func ConfigureRoute(logger *slog.Logger, dev polyamide.TUNDevice, itfName string, route netip.Prefix) error {
 	if route.Addr().Is6() {
 		return Exec(logger, "/sbin/route", "-n", "add", "-inet6", route.String(), "-interface", itfName)
 	} else {
@@ -59,7 +59,7 @@ func ConfigureRoute(logger *slog.Logger, dev polyamide.HostDevice, itfName strin
 	}
 }
 
-func RemoveRoute(logger *slog.Logger, dev polyamide.HostDevice, itfName string, route netip.Prefix) error {
+func RemoveRoute(logger *slog.Logger, dev polyamide.TUNDevice, itfName string, route netip.Prefix) error {
 	if route.Addr().Is6() {
 		return Exec(logger, "/sbin/route", "-n", "delete", "-inet6", route.String(), "-interface", itfName)
 	} else {

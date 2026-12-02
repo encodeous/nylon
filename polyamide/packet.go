@@ -5,6 +5,16 @@ import (
 	"net/netip"
 )
 
+// Packet is an IP packet entering the mesh: L2M from a peer, or T2M from the TUN
+// when From is nil.
+// Its Bytes are borrowed from the caller: they can be edited in place, but not
+// resized or kept after the call returns.
+type Packet struct {
+	Bytes    []byte
+	From     Peer
+	Endpoint Endpoint
+}
+
 // IPBytes checks the declared IP length and returns a view without trailing
 // transport padding. IPv4 options are accepted. IPv6 jumbograms are unsupported.
 func IPBytes(data []byte) ([]byte, bool) {
@@ -36,14 +46,14 @@ func IPBytes(data []byte) ([]byte, bool) {
 	return data[:length:length], true
 }
 
-func (p TCElement) Incoming() bool { return p.From != nil }
-func (p TCElement) Version() int {
+func (p Packet) Incoming() bool { return p.From != nil }
+func (p Packet) Version() int {
 	if len(p.Bytes) == 0 {
 		return 0
 	}
 	return int(p.Bytes[0] >> 4)
 }
-func (p TCElement) Source() netip.Addr {
+func (p Packet) Source() netip.Addr {
 	if p.Version() == 4 && len(p.Bytes) >= 20 {
 		return netip.AddrFrom4([4]byte(p.Bytes[12:16]))
 	}
@@ -52,7 +62,7 @@ func (p TCElement) Source() netip.Addr {
 	}
 	return netip.Addr{}
 }
-func (p TCElement) Destination() netip.Addr {
+func (p Packet) Destination() netip.Addr {
 	if p.Version() == 4 && len(p.Bytes) >= 20 {
 		return netip.AddrFrom4([4]byte(p.Bytes[16:20]))
 	}
@@ -61,7 +71,7 @@ func (p TCElement) Destination() netip.Addr {
 	}
 	return netip.Addr{}
 }
-func (p TCElement) TTL() uint8 {
+func (p Packet) TTL() uint8 {
 	if p.Version() == 4 && len(p.Bytes) >= 20 {
 		return p.Bytes[8]
 	}
@@ -73,7 +83,7 @@ func (p TCElement) TTL() uint8 {
 
 // DecrementTTL modifies a borrowed IP packet in place. A zero TTL is left at
 // zero. For IPv4, it updates the header checksum.
-func (p TCElement) DecrementTTL() {
+func (p Packet) DecrementTTL() {
 	if p.TTL() == 0 {
 		return
 	}
@@ -87,8 +97,8 @@ func (p TCElement) DecrementTTL() {
 	binary.BigEndian.PutUint16(p.Bytes[10:12], uint16(checksum))
 }
 
-// HostDevice is owned by Nylon and is not managed by transports.
-type HostDevice interface {
+// TUNDevice is owned by Nylon and is not managed by transports.
+type TUNDevice interface {
 	Read(bufs [][]byte, sizes []int, offset int) (int, error)
 	Write(bufs [][]byte, offset int) (int, error)
 	MTU() (int, error)

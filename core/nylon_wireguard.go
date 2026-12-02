@@ -32,7 +32,7 @@ func (n *Nylon) initTransport() error {
 	if err := n.SyncTransport(); err != nil {
 		n.Log.Warn("initial transport sync incomplete; will retry", "err", err)
 	}
-	n.applyHostMTU()
+	n.applyTUNMTU()
 	for _, transport := range n.Transports {
 		if err := transport.Start(n.Context, n.transportHooks()); err != nil {
 			return err

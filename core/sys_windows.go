@@ -29,10 +29,10 @@ func RemoveAlias(logger *slog.Logger, ifName string, addr netip.Addr) error {
 	return Exec(logger, "netsh", "interface", "ip", "delete", "address", ifName, addr.String())
 }
 
-func ConfigureRoute(logger *slog.Logger, dev polyamide.HostDevice, itfName string, route netip.Prefix) error {
+func ConfigureRoute(logger *slog.Logger, dev polyamide.TUNDevice, itfName string, route netip.Prefix) error {
 	native, ok := dev.(interface{ LUID() uint64 })
 	if !ok {
-		return fmt.Errorf("host device does not expose a Windows LUID")
+		return fmt.Errorf("TUN device does not expose a Windows LUID")
 	}
 	ifId := wintypes.LUID(native.LUID())
 	itf, err := ifId.Interface()
@@ -51,10 +51,10 @@ func ConfigureRoute(logger *slog.Logger, dev polyamide.HostDevice, itfName strin
 	}
 }
 
-func RemoveRoute(logger *slog.Logger, dev polyamide.HostDevice, itfName string, route netip.Prefix) error {
+func RemoveRoute(logger *slog.Logger, dev polyamide.TUNDevice, itfName string, route netip.Prefix) error {
 	native, ok := dev.(interface{ LUID() uint64 })
 	if !ok {
-		return fmt.Errorf("host device does not expose a Windows LUID")
+		return fmt.Errorf("TUN device does not expose a Windows LUID")
 	}
 	ifId := wintypes.LUID(native.LUID())
 	itf, err := ifId.Interface()
