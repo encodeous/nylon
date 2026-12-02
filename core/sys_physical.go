@@ -18,29 +18,29 @@ func newDefaultRuntime(n *Nylon) (Runtime, error) {
 	if runtime.GOOS == "darwin" && !n.NoTun {
 		name = "utun"
 	}
-	var host tun.Device
+	var tunDev tun.Device
 	var err error
 	if n.NoTun {
-		host = tun.NewDummyDevice(name)
+		tunDev = tun.NewDummyDevice(name)
 	} else {
-		host, err = tun.CreateTUN(name, device.DefaultMTU)
+		tunDev, err = tun.CreateTUN(name, device.DefaultMTU)
 		if err != nil {
 			return Runtime{}, fmt.Errorf("failed to create TUN: %w. Check if an interface with the name %s exists already", err, name)
 		}
 	}
 	transport, err := NewWireGuardTransport(n, nil)
 	if err != nil {
-		host.Close()
+		tunDev.Close()
 		return Runtime{}, err
 	}
-	actual, err := host.Name()
+	actual, err := tunDev.Name()
 	var listener net.Listener
 	if err == nil {
 		// named after nylon's interface, not the OS's (utunN on macOS), so `nylon -i <name>` finds it
 		listener, err = ipc.Listen(n.InterfaceName)
 	}
 	if err != nil {
-		host.Close()
+		tunDev.Close()
 		transport.Close()
 		return Runtime{}, err
 	}
@@ -50,5 +50,5 @@ func newDefaultRuntime(n *Nylon) (Runtime, error) {
 	} else {
 		n.Log.Info("Created WireGuard interface", "name", actual)
 	}
-	return Runtime{Transports: []polyamide.Transport{transport}, Host: host}, nil
+	return Runtime{Transports: []polyamide.Transport{transport}, TUN: tunDev}, nil
 }

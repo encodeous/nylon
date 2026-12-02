@@ -575,18 +575,18 @@ func (h *Harness) receive(pkt []byte, from, to netip.AddrPort) {
 // "vnet" aux config entry.
 func (h *Harness) NewRuntime(n *core.Nylon) (core.Runtime, error) {
 	id := n.LocalCfg.Id
-	var host tun.Device
+	var tunDev tun.Device
 	if n.NoTun {
-		host = tun.NewDummyDevice("nylon-vn")
+		tunDev = tun.NewDummyDevice("nylon-vn")
 	} else {
-		host = h.newTun(id)
+		tunDev = h.newTun(id)
 	}
 	transport, err := core.NewWireGuardTransport(n, func() conn.Bind { return h.newBind(id) })
 	if err != nil {
-		_ = host.Close()
+		_ = tunDev.Close()
 		return core.Runtime{}, err
 	}
-	return core.Runtime{Transports: []polyamide.Transport{transport}, Host: host}, nil
+	return core.Runtime{Transports: []polyamide.Transport{transport}, TUN: tunDev}, nil
 }
 
 // newBind returns the node's end of a channel bind, and pumps packets the

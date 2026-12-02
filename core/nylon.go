@@ -57,7 +57,7 @@ type Nylon struct {
 	ConfigPath      string
 
 	// resources
-	Tun       polyamide.HostDevice
+	Tun       polyamide.TUNDevice
 	Interface string
 	// Transports are the registered transports. The first is the default.
 	Transports        []polyamide.Transport
@@ -92,19 +92,19 @@ type AppliedSystemState struct {
 	Peers   map[state.NodeId]state.NyPublicKey
 }
 
-// Runtime supplies the transports and host device. Nylon owns them and closes
+// Runtime supplies the transports and TUN device. Nylon owns them and closes
 // them if initialization fails.
 type Runtime struct {
 	// The first transport is the default. It carries configured endpoints.
 	Transports []polyamide.Transport
 	// Called on the dispatcher. Nil binds configured endpoints to the default transport.
 	LinksForNeighbour func(state.NodeId) []LinkConfig
-	Host              polyamide.HostDevice
+	TUN               polyamide.TUNDevice
 }
 
 func (rt Runtime) validate() error {
-	if len(rt.Transports) == 0 || slices.Contains(rt.Transports, nil) || rt.Host == nil {
-		return errors.New("runtime requires a host device and at least one transport")
+	if len(rt.Transports) == 0 || slices.Contains(rt.Transports, nil) || rt.TUN == nil {
+		return errors.New("runtime requires a TUN device and at least one transport")
 	}
 	for i, transport := range rt.Transports {
 		if slices.Contains(rt.Transports[:i], transport) {
@@ -115,8 +115,8 @@ func (rt Runtime) validate() error {
 }
 
 func (rt Runtime) close() {
-	if rt.Host != nil {
-		_ = rt.Host.Close()
+	if rt.TUN != nil {
+		_ = rt.TUN.Close()
 	}
 	for _, transport := range rt.Transports {
 		if transport != nil {
@@ -129,7 +129,7 @@ func (rt Runtime) close() {
 func (n *Nylon) useRuntime(rt Runtime) {
 	n.Transports = slices.Clone(rt.Transports)
 	n.linksForNeighbour = rt.LinksForNeighbour
-	n.Tun = rt.Host
+	n.Tun = rt.TUN
 }
 
 func NewNylon(ccfg state.CentralCfg, ncfg state.LocalCfg, logLevel slog.Level, configPath string, aux map[string]any, opts state.NylonOptions, tunables *state.RouterTunables) (*Nylon, error) {

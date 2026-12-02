@@ -53,13 +53,25 @@ type ControlMessage struct {
 // Transports can call callbacks at the same time. Do not change peer configuration,
 // call Start or Close, or wait for Nylon's dispatcher from a callback.
 type Hooks struct {
-	RouteBatch  TCFilter
-	Control     func(ControlMessage)
-	DeliverHost func(packets [][]byte) error
+	// NewL2MHandler is called once for each transport goroutine that receives packets.
+	NewL2MHandler func() L2MHandler
+	Control       func(ControlMessage)
 	// EndpointLearned reports a packet from a peer at an endpoint that the peer
 	// was not configured with, such as after the peer roams.
 	EndpointLearned func(peer Peer, endpoint Endpoint)
 }
+
+// L2MHandler takes L2M packets (received by a link) into the mesh, for one transport goroutine,
+// so it is never called concurrently. The packets and their bytes are borrowed
+// until Handle returns.
+type L2MHandler interface {
+	Handle(packets []Packet)
+}
+
+// L2MHandlerFunc adapts a function to an L2MHandler.
+type L2MHandlerFunc func(packets []Packet)
+
+func (f L2MHandlerFunc) Handle(packets []Packet) { f(packets) }
 
 // Byte counts include transport headers and reset when a peer handle is replaced.
 type PeerStats struct {
@@ -72,7 +84,7 @@ type PeerStats struct {
 	Keepalive         time.Duration
 }
 
-// The caller can reuse packet bytes after a send returns.
+// The caller can reuse control payloads after SendControl returns.
 type Transport interface {
 	PrepareEndpoint(context.Context, string) (Endpoint, error)
 	// Cancelling the context stops the transport. Start does not wait for peers to connect.
@@ -86,18 +98,25 @@ type Transport interface {
 	// ControlMTU reports payload capacity, not discovered path MTU.
 	ControlMTU(Peer, Endpoint) (int, error)
 	SendControl(context.Context, Peer, Endpoint, []byte) error
-	SendPackets(context.Context, []OutboundPacket) error
+	// NewM2LSubmitter returns an M2LSubmitter for one goroutine.
+	NewM2LSubmitter() M2LSubmitter
 	// Peers returns statistics owned by the caller. Values may be read at different times.
 	Peers() []PeerStats
-	// SetHostMTU reports the host interface MTU. It can be called before Start.
-	SetHostMTU(mtu int)
+	// SetTUNMTU reports the TUN interface MTU. It can be called before Start.
+	SetTUNMTU(mtu int)
 	// Close waits for transport workers and callbacks, even if startup failed.
 	Close() error
 }
 
-type OutboundPacket struct {
+// M2LSubmitter takes M2L packets (from the mesh) to a link, for one goroutine, so it is never
+// called concurrently. The transport sends them after Submit returns.
+// The caller owns the slice and contained packets' bytes passed in.
+type M2LSubmitter interface {
+	Submit(context.Context, []M2LPacket) error
+}
+
+type M2LPacket struct {
 	Bytes    []byte
 	To       Peer
 	Endpoint Endpoint
-	Priority TCPriority
 }

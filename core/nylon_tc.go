@@ -1,7 +1,6 @@
 package core
 
 import (
-	"errors"
 	"fmt"
 
 	"github.com/encodeous/nylon/polyamide"
@@ -10,18 +9,10 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// routeBatch is the traffic-control filter shared by every transport and the TUN.
-func (n *Nylon) routeBatch(packets []polyamide.TCElement, decisions []polyamide.TCDecision) {
-	for i := range packets {
-		decisions[i] = n.routePacket(packets[i])
-	}
-}
-
 func (n *Nylon) transportHooks() polyamide.Hooks {
 	return polyamide.Hooks{
-		RouteBatch:  n.routeBatch,
-		Control:     func(m polyamide.ControlMessage) { n.handleNylonPacket(m.Payload, m.Endpoint, m.From) },
-		DeliverHost: n.deliverTUN,
+		NewL2MHandler: func() polyamide.L2MHandler { return n.newMeshRouter() },
+		Control:       func(m polyamide.ControlMessage) { n.handleNylonPacket(m.Payload, m.Endpoint, m.From) },
 		EndpointLearned: func(peer polyamide.Peer, endpoint polyamide.Endpoint) {
 			n.Dispatch(func() error {
 				n.endpointLearned(state.NodeId(peer.ID()), endpoint, peer)
@@ -32,47 +23,47 @@ func (n *Nylon) transportHooks() polyamide.Hooks {
 }
 
 // routePacket drops packets that have no route.
-func (n *Nylon) routePacket(packet polyamide.TCElement) polyamide.TCDecision {
+func (n *Nylon) routePacket(packet polyamide.Packet) decision {
 	tables := n.router.Tables.Load()
 	if tables == nil {
-		return polyamide.TCDecision{}
+		return decision{}
 	}
 	if entry, ok := tables.Exit.Lookup(packet.Destination()); ok && entry.Nh == n.LocalCfg.Id {
 		if n.DBG_trace_tc {
 			n.Trace.Submit(fmt.Sprintf("Exit: %v -> %v\n", packet.Source(), packet.Destination()))
 		}
-		return polyamide.TCDecision{Action: polyamide.TcBounce}
+		return decision{action: actionM2T}
 	}
 	if packet.Incoming() {
 		// The host routing table forwards incoming packets.
 		if n.UseSystemRouting {
-			return polyamide.TCDecision{Action: polyamide.TcBounce}
+			return decision{action: actionM2T}
 		}
 		packet.DecrementTTL()
 		if packet.TTL() == 0 {
 			if n.DBG_trace_tc {
 				n.Trace.Submit(fmt.Sprintf("TTL Expired: %v -> %v\n", packet.Source(), packet.Destination()))
 			}
-			return polyamide.TCDecision{Action: polyamide.TcBounce}
+			return decision{action: actionM2T}
 		}
 	}
 	if entry, ok := tables.Forward.Lookup(packet.Destination()); ok {
 		if entry.Blackhole {
-			return polyamide.TCDecision{}
+			return decision{}
 		}
 		if n.DBG_trace_tc {
 			n.Trace.Submit(fmt.Sprintf("Fwd packet: %v -> %v, via %s\n", packet.Source(), packet.Destination(), entry.Nh))
 		}
 		// The transport sends to the peer's default endpoint, which SyncTransport keeps best first.
 		if links := tables.Links[entry.Nh]; len(links) != 0 {
-			return polyamide.TCDecision{Action: polyamide.TcForward, To: links[0].Peer}
+			return decision{action: actionM2L, to: links[0].Peer}
 		}
-		return polyamide.TCDecision{}
+		return decision{}
 	}
 	if n.DBG_trace_tc {
 		n.Trace.Submit(fmt.Sprintf("Unhandled TC packet: %v -> %v\n", packet.Source(), packet.Destination()))
 	}
-	return polyamide.TCDecision{}
+	return decision{}
 }
 func (n *Nylon) SendNylon(pkt *protocol.Ny, endpoint polyamide.Endpoint, peer polyamide.Peer) error {
 	return n.SendNylonBundle(&protocol.TransportBundle{Packets: []*protocol.Ny{pkt}}, endpoint, peer)
@@ -139,27 +130,4 @@ func (n *Nylon) handleNylonPacket(packet []byte, endpoint polyamide.Endpoint, pe
 			handleProbe(n, pkt.GetProbeOp(), endpoint, peer, neigh)
 		}
 	}
-}
-
-func (n *Nylon) routeTUNPackets(packets [][]byte) error {
-	elements := make([]polyamide.TCElement, 0, len(packets))
-	for _, bytes := range packets {
-		data, valid := polyamide.IPBytes(bytes)
-		if valid {
-			elements = append(elements, polyamide.TCElement{Bytes: data})
-		}
-	}
-	decisions := make([]polyamide.TCDecision, len(elements))
-	n.routeBatch(elements, decisions)
-	err := polyamide.DispatchBatch(n.Context, elements, decisions)
-	var host [][]byte
-	for i, decision := range decisions {
-		if decision.Action == polyamide.TcBounce {
-			host = append(host, elements[i].Bytes)
-		}
-	}
-	if len(host) != 0 {
-		err = errors.Join(err, n.deliverTUN(host))
-	}
-	return err
 }
