@@ -68,6 +68,8 @@ type Nylon struct {
 	// peerReceived is when each peer last received a packet. It ranks links without health.
 	peerReceived map[polyamide.Peer]time.Time
 	tunWorkers   sync.WaitGroup
+	// t2mReader reads the TUN. Its MTU follows TUN MTU changes.
+	t2mReader atomic.Pointer[polyamide.T2MReader]
 	// ipc serves nylon's socket. It is nil for custom runtimes.
 	ipc             *ipcServer
 	resourceCleanup sync.Once

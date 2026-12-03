@@ -25,7 +25,8 @@ func TestIPv4OptionsTTLAndPadding(t *testing.T) {
 	if !ok || len(ip) != 28 || cap(ip) != 28 {
 		t.Fatal("incorrect packet extent")
 	}
-	p := Packet{Bytes: ip}
+	p := Packet{Buffer: CopyBuffer(ip)}
+	ip = p.Bytes()
 	if p.Source().String() != "10.0.0.1" || p.Destination().String() != "10.0.0.2" {
 		t.Fatal("incorrect addresses")
 	}
@@ -68,7 +69,7 @@ func TestMalformedIPAndIPv6(t *testing.T) {
 	if !ok || len(data) != 44 {
 		t.Fatal("invalid IPv6 extent")
 	}
-	p := Packet{Bytes: data}
+	p := Packet{Buffer: CopyBuffer(data)}
 	p.DecrementTTL()
 	p.DecrementTTL()
 	if p.TTL() != 0 {

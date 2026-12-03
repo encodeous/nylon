@@ -53,7 +53,8 @@ type ControlMessage struct {
 // Transports can call callbacks at the same time. Do not change peer configuration,
 // call Start or Close, or wait for Nylon's dispatcher from a callback.
 type Hooks struct {
-	// NewL2MHandler is called once for each transport goroutine that receives packets.
+	// NewL2MHandler returns the handler for one receiving goroutine. Transports
+	// call it before that goroutine's first packet; WireGuard calls it once per peer.
 	NewL2MHandler func() L2MHandler
 	Control       func(ControlMessage)
 	// EndpointLearned reports a packet from a peer at an endpoint that the peer
@@ -62,8 +63,8 @@ type Hooks struct {
 }
 
 // L2MHandler takes L2M packets (received by a link) into the mesh, for one transport goroutine,
-// so it is never called concurrently. The packets and their bytes are borrowed
-// until Handle returns.
+// so it is never called concurrently. Handle owns every packet's Buffer: it must
+// hand each one on or Release it. The packets slice is borrowed until Handle returns.
 type L2MHandler interface {
 	Handle(packets []Packet)
 }
@@ -110,13 +111,14 @@ type Transport interface {
 
 // M2LSubmitter takes M2L packets (from the mesh) to a link, for one goroutine, so it is never
 // called concurrently. The transport sends them after Submit returns.
-// The caller owns the slice and contained packets' bytes passed in.
+// Submit owns every packet's Buffer, even when it returns an error. The packets
+// slice is borrowed until Submit returns.
 type M2LSubmitter interface {
 	Submit(context.Context, []M2LPacket) error
 }
 
 type M2LPacket struct {
-	Bytes    []byte
+	Buffer   *Buffer
 	To       Peer
 	Endpoint Endpoint
 }
