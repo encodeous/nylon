@@ -1,0 +1,19 @@
+#!/bin/sh
+set -e
+
+[ "$1" = configure ] || exit 0
+
+# dpkg keeps the mode of a directory that already exists
+chmod 0700 /etc/nylon
+
+# enable on first install, keep an admin's disable on upgrade
+if deb-systemd-helper --quiet was-enabled nylon.service; then
+	deb-systemd-helper enable nylon.service || true
+else
+	deb-systemd-helper update-state nylon.service || true
+fi
+
+if [ -d /run/systemd/system ]; then
+	systemctl daemon-reload || true
+	deb-systemd-invoke restart nylon.service || true
+fi

@@ -65,3 +65,19 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.event.release.tag_name }}
         run: gh release upload "$TAG" install.sh --clobber
+  release-deb:
+    name: Release Debian Package
+    needs: release-unix
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Package the released binaries
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          for arch in 386 amd64 arm64; do
+            gh release download "$TAG" -p "nylon-linux-$arch.tar.gz" -O - | tar -xz nylon
+            packaging/deb/build.sh nylon "$TAG" "$arch"
+          done
+          gh release upload "$TAG" nylon-linux-*.deb --clobber
