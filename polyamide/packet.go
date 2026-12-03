@@ -6,13 +6,23 @@ import (
 )
 
 // Packet is an IP packet entering the mesh: L2M from a peer, or T2M from the TUN
-// when From is nil.
-// Its Bytes are borrowed from the caller: they can be edited in place, but not
-// resized or kept after the call returns.
+// when From is nil. Whoever receives a Packet owns its Buffer.
 type Packet struct {
-	Bytes    []byte
+	Buffer   *Buffer
 	From     Peer
 	Endpoint Endpoint
+}
+
+// Bytes returns the IP packet, which can be edited in place.
+func (p Packet) Bytes() []byte { return p.Buffer.Packet() }
+
+// TrimIP checks the packet's IP header and drops trailing transport padding.
+func (b *Buffer) TrimIP() bool {
+	ip, valid := IPBytes(b.Packet())
+	if valid {
+		b.n = len(ip)
+	}
+	return valid
 }
 
 // IPBytes checks the declared IP length and returns a view without trailing
@@ -48,35 +58,35 @@ func IPBytes(data []byte) ([]byte, bool) {
 
 func (p Packet) Incoming() bool { return p.From != nil }
 func (p Packet) Version() int {
-	if len(p.Bytes) == 0 {
+	if len(p.Bytes()) == 0 {
 		return 0
 	}
-	return int(p.Bytes[0] >> 4)
+	return int(p.Bytes()[0] >> 4)
 }
 func (p Packet) Source() netip.Addr {
-	if p.Version() == 4 && len(p.Bytes) >= 20 {
-		return netip.AddrFrom4([4]byte(p.Bytes[12:16]))
+	if p.Version() == 4 && len(p.Bytes()) >= 20 {
+		return netip.AddrFrom4([4]byte(p.Bytes()[12:16]))
 	}
-	if p.Version() == 6 && len(p.Bytes) >= 40 {
-		return netip.AddrFrom16([16]byte(p.Bytes[8:24]))
+	if p.Version() == 6 && len(p.Bytes()) >= 40 {
+		return netip.AddrFrom16([16]byte(p.Bytes()[8:24]))
 	}
 	return netip.Addr{}
 }
 func (p Packet) Destination() netip.Addr {
-	if p.Version() == 4 && len(p.Bytes) >= 20 {
-		return netip.AddrFrom4([4]byte(p.Bytes[16:20]))
+	if p.Version() == 4 && len(p.Bytes()) >= 20 {
+		return netip.AddrFrom4([4]byte(p.Bytes()[16:20]))
 	}
-	if p.Version() == 6 && len(p.Bytes) >= 40 {
-		return netip.AddrFrom16([16]byte(p.Bytes[24:40]))
+	if p.Version() == 6 && len(p.Bytes()) >= 40 {
+		return netip.AddrFrom16([16]byte(p.Bytes()[24:40]))
 	}
 	return netip.Addr{}
 }
 func (p Packet) TTL() uint8 {
-	if p.Version() == 4 && len(p.Bytes) >= 20 {
-		return p.Bytes[8]
+	if p.Version() == 4 && len(p.Bytes()) >= 20 {
+		return p.Bytes()[8]
 	}
-	if p.Version() == 6 && len(p.Bytes) >= 40 {
-		return p.Bytes[7]
+	if p.Version() == 6 && len(p.Bytes()) >= 40 {
+		return p.Bytes()[7]
 	}
 	return 0
 }
@@ -88,13 +98,13 @@ func (p Packet) DecrementTTL() {
 		return
 	}
 	if p.Version() == 6 {
-		p.Bytes[7]--
+		p.Bytes()[7]--
 		return
 	}
-	p.Bytes[8]--
-	checksum := uint32(binary.BigEndian.Uint16(p.Bytes[10:12])) + 0x100
+	p.Bytes()[8]--
+	checksum := uint32(binary.BigEndian.Uint16(p.Bytes()[10:12])) + 0x100
 	checksum += checksum >> 16
-	binary.BigEndian.PutUint16(p.Bytes[10:12], uint16(checksum))
+	binary.BigEndian.PutUint16(p.Bytes()[10:12], uint16(checksum))
 }
 
 // TUNDevice is owned by Nylon and is not managed by transports.

@@ -79,7 +79,8 @@ func TestNylonForwardsAcrossTransports(t *testing.T) {
 			NewL2MHandler: func() polyamide.L2MHandler {
 				return polyamide.L2MHandlerFunc(func(packets []polyamide.Packet) {
 					for _, packet := range packets {
-						received[i] <- bytes.Clone(packet.Bytes)
+						received[i] <- bytes.Clone(packet.Bytes())
+						packet.Buffer.Release()
 					}
 				})
 			},
@@ -104,14 +105,12 @@ func TestNylonForwardsAcrossTransports(t *testing.T) {
 	require.Equal(t, first, routingReceive(t, received[0]))
 	require.Equal(t, second, routingReceive(t, received[1]))
 	// Receive on A and forward through B. Decrement TTL once.
-	require.NoError(t, remote[0].NewM2LSubmitter().Submit(ctx, []polyamide.M2LPacket{{Bytes: second, To: remotePeer[0]}}))
-	expected := bytes.Clone(second)
-	polyamide.Packet{Bytes: expected}.DecrementTTL()
+	require.NoError(t, remote[0].NewM2LSubmitter().Submit(ctx, []polyamide.M2LPacket{{Buffer: polyamide.CopyBuffer(second), To: remotePeer[0]}}))
+	expected := decrementedTTL(second)
 	require.Equal(t, expected, routingReceive(t, received[1]))
 	// Forwarding within A retains the same engine buffer and the same TTL policy.
-	require.NoError(t, remote[0].NewM2LSubmitter().Submit(ctx, []polyamide.M2LPacket{{Bytes: first, To: remotePeer[0]}}))
-	expected = bytes.Clone(first)
-	polyamide.Packet{Bytes: expected}.DecrementTTL()
+	require.NoError(t, remote[0].NewM2LSubmitter().Submit(ctx, []polyamide.M2LPacket{{Buffer: polyamide.CopyBuffer(first), To: remotePeer[0]}}))
+	expected = decrementedTTL(first)
 	require.Equal(t, expected, routingReceive(t, received[0]))
 	// Control messages use the peer's owning transport.
 	bundle := &protocol.TransportBundle{Packets: []*protocol.Ny{{}}}
@@ -150,9 +149,9 @@ func TestNylonForwardsAcrossTransports(t *testing.T) {
 	require.Same(t, localPeer[1], snapshot.Links["remote"][0].Peer)
 	require.NoError(t, n.newMeshRouter().route(t2mPackets(first)))
 	require.Equal(t, first, routingReceive(t, received[0]))
-	require.ErrorIs(t, local[0].NewM2LSubmitter().Submit(ctx, []polyamide.M2LPacket{{Bytes: first, To: localPeer[0], Endpoint: endpoints[1]}}), polyamide.ErrInvalidEndpoint)
+	require.ErrorIs(t, local[0].NewM2LSubmitter().Submit(ctx, []polyamide.M2LPacket{{Buffer: polyamide.CopyBuffer(first), To: localPeer[0], Endpoint: endpoints[1]}}), polyamide.ErrInvalidEndpoint)
 	// Foreign destinations are rejected before transport submission.
-	require.ErrorIs(t, local[0].NewM2LSubmitter().Submit(ctx, []polyamide.M2LPacket{{Bytes: first, To: localPeer[1]}}), polyamide.ErrInvalidHandle)
+	require.ErrorIs(t, local[0].NewM2LSubmitter().Submit(ctx, []polyamide.M2LPacket{{Buffer: polyamide.CopyBuffer(first), To: localPeer[1]}}), polyamide.ErrInvalidHandle)
 }
 
 func TestRuntimeLinksAllowMultipleTransportsAndRetireRemovedBinding(t *testing.T) {
@@ -184,7 +183,7 @@ func TestRuntimeLinksAllowMultipleTransportsAndRetireRemovedBinding(t *testing.T
 	require.Len(t, b.Peers(), 1)
 	require.Len(t, snapshot.Links["remote"], 2)
 	require.Same(t, forward, n.router.Tables.Load().Forward)
-	require.Same(t, other, n.routePacket(polyamide.Packet{Bytes: tuntest.Ping(netip.MustParseAddr("10.0.0.1"), netip.MustParseAddr("10.1.0.1"))}).to)
+	require.Same(t, other, n.routePacket(polyamide.Packet{Buffer: polyamide.CopyBuffer(tuntest.Ping(netip.MustParseAddr("10.0.0.1"), netip.MustParseAddr("10.1.0.1")))}).to)
 	configs = []LinkConfig{{Transport: nil}}
 	require.ErrorContains(t, n.SyncTransport(), "unregistered transport")
 	require.Same(t, other, n.transportPeer("remote", b))
@@ -261,7 +260,7 @@ func TestDefaultLinksBindConfiguredEndpointsAndKeepLearnedOnes(t *testing.T) {
 func TestRouteDropsUnroutablePackets(t *testing.T) {
 	n := testNylonWithPrefixes()
 	n.router.Tables.Store(&ForwardingTables{Forward: new(bart.Table[RouteTableEntry]), Exit: new(bart.Table[RouteTableEntry])})
-	incoming := polyamide.Packet{Bytes: tuntest.Ping(netip.MustParseAddr("10.0.0.9"), netip.MustParseAddr("10.1.0.1")), From: new(testTransportPeer)}
+	incoming := polyamide.Packet{Buffer: polyamide.CopyBuffer(tuntest.Ping(netip.MustParseAddr("10.0.0.9"), netip.MustParseAddr("10.1.0.1"))), From: new(testTransportPeer)}
 	require.Equal(t, actionDrop, n.routePacket(incoming).action)
 	n.UseSystemRouting = true
 	require.Equal(t, actionM2T, n.routePacket(incoming).action)
@@ -274,7 +273,7 @@ func TestRouteLeavesEndpointToTransport(t *testing.T) {
 	forward.Insert(netip.MustParsePrefix("10.0.0.0/24"), RouteTableEntry{Nh: "next"})
 	endpoint := testEndpoint("127.0.0.1:1234")
 	n.router.Tables.Store(&ForwardingTables{Forward: forward, Exit: new(bart.Table[RouteTableEntry]), Links: map[state.NodeId][]Link{"next": {{Peer: peer, Endpoint: endpoint}}}})
-	decision := n.routePacket(polyamide.Packet{Bytes: tuntest.Ping(netip.MustParseAddr("10.0.0.9"), netip.MustParseAddr("10.1.0.1"))})
+	decision := n.routePacket(polyamide.Packet{Buffer: polyamide.CopyBuffer(tuntest.Ping(netip.MustParseAddr("10.0.0.9"), netip.MustParseAddr("10.1.0.1")))})
 	// The link endpoint is not used: forwarded packets go to the peer's default endpoint.
 	require.Equal(t, actionM2L, decision.action)
 	require.Same(t, peer, decision.to)
@@ -371,4 +370,12 @@ func TestPassiveClientForwardsThroughPeerThatHeardFromIt(t *testing.T) {
 	// A stale handle does not change the selection.
 	n.endpointLearned("client", testEndpoint("127.0.0.1:1234"), &routingPeer{transport: a, id: "client"})
 	require.Same(t, onB, n.router.Tables.Load().Links["client"][0].Peer)
+}
+
+// decrementedTTL returns a copy of packet with its TTL decremented once.
+func decrementedTTL(packet []byte) []byte {
+	p := polyamide.Packet{Buffer: polyamide.CopyBuffer(packet)}
+	p.DecrementTTL()
+	defer p.Buffer.Release()
+	return bytes.Clone(p.Bytes())
 }

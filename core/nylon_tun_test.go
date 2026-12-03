@@ -56,7 +56,8 @@ func (t *tunTransport) NewM2LSubmitter() polyamide.M2LSubmitter { return t }
 
 func (t *tunTransport) Submit(_ context.Context, packets []polyamide.M2LPacket) error {
 	for _, packet := range packets {
-		t.packets <- append([]byte(nil), packet.Bytes...)
+		t.packets <- append([]byte(nil), packet.Buffer.Packet()...)
+		packet.Buffer.Release()
 	}
 	return nil
 }
@@ -83,9 +84,9 @@ func TestNylonOwnsTUNIOAndShutdown(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("Nylon did not submit host packet")
 	}
-	var m2h polyamide.M2TBatch
-	m2h.Add(packet)
-	require.NoError(t, m2h.Write(n.Tun))
+	var m2t polyamide.M2TBatch
+	m2t.Add(polyamide.CopyBuffer(packet))
+	require.NoError(t, m2t.Write(n.Tun))
 	require.Equal(t, packet, <-host.output)
 	// Closing a transport cannot close the host interface.
 	require.NoError(t, transport.Close())
@@ -151,8 +152,11 @@ func TestTUNRoutesEachDestinationToItsTransport(t *testing.T) {
 func t2mPackets(raw ...[]byte) []polyamide.Packet {
 	packets := make([]polyamide.Packet, 0, len(raw))
 	for _, bytes := range raw {
-		if data, valid := polyamide.IPBytes(bytes); valid {
-			packets = append(packets, polyamide.Packet{Bytes: data})
+		buffer := polyamide.CopyBuffer(bytes)
+		if buffer.TrimIP() {
+			packets = append(packets, polyamide.Packet{Buffer: buffer})
+		} else {
+			buffer.Release()
 		}
 	}
 	return packets

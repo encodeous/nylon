@@ -17,6 +17,11 @@ func (n *Nylon) startTUNReader() {
 			n.Cancel(err)
 			return
 		}
+		n.t2mReader.Store(reader)
+		// An MTU change before Store is not lost: read the MTU again after it.
+		if mtu, err := n.Tun.MTU(); err == nil && mtu > 0 {
+			reader.SetMTU(mtu)
+		}
 		router := n.newMeshRouter()
 		for n.Context.Err() == nil {
 			packets, readErr := reader.Read()
@@ -72,5 +77,8 @@ func (n *Nylon) applyTUNMTU() {
 	}
 	for _, transport := range n.Transports {
 		transport.SetTUNMTU(mtu)
+	}
+	if reader := n.t2mReader.Load(); reader != nil {
+		reader.SetMTU(mtu)
 	}
 }
