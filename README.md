@@ -26,6 +26,16 @@ Install the latest release on Linux, along with a systemd service that runs it w
 curl -fsSL https://raw.githubusercontent.com/encodeous/nylon/main/install.sh | sh
 ```
 
+On Debian or Ubuntu, you can also install the `nylon-wg` package:
+
+```bash
+deb=nylon-linux-$(dpkg --print-architecture).deb
+curl -fsSLO "https://github.com/encodeous/nylon/releases/latest/download/$deb"
+sudo apt install "./$deb"
+```
+
+Uninstall previous installations with `--uninstall`.
+
 You can also download binaries directly from the [releases page](https://github.com/encodeous/nylon/releases).
 
 Then head to the [docs](https://nylon.jq.ax) for setup instructions.
