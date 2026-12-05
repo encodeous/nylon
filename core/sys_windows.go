@@ -3,72 +3,88 @@ package core
 import (
 	"fmt"
 	"log/slog"
-	"net"
 	"net/netip"
-	"strconv"
+	"strings"
 
 	"github.com/encodeous/nylon/polyamide"
-	"github.com/kmahyyg/go-network-compo/wintypes"
+	"github.com/encodeous/nylon/state"
+	"golang.zx2c4.com/wireguard/windows/tunnel/winipcfg"
 )
 
-func InitInterface(logger *slog.Logger, ifName string) error {
+func InitInterface(_ *slog.Logger, _ string) error {
 	return nil
 }
 
-func ConfigureAlias(logger *slog.Logger, ifName string, addr netip.Addr) error {
-	if addr.Is6() {
-		return Exec(logger, "netsh", "interface", "ipv6", "add", "address", ifName, addr.String())
-	}
-	return Exec(logger, "netsh", "interface", "ip", "add", "address", ifName, addr.String(), "255.255.255.255")
-}
-
-func RemoveAlias(logger *slog.Logger, ifName string, addr netip.Addr) error {
-	if addr.Is6() {
-		return Exec(logger, "netsh", "interface", "ipv6", "delete", "address", ifName, addr.String())
-	}
-	return Exec(logger, "netsh", "interface", "ip", "delete", "address", ifName, addr.String())
-}
-
-func ConfigureRoute(logger *slog.Logger, dev polyamide.TUNDevice, itfName string, route netip.Prefix) error {
-	native, ok := dev.(interface{ LUID() uint64 })
-	if !ok {
-		return fmt.Errorf("TUN device does not expose a Windows LUID")
-	}
-	ifId := wintypes.LUID(native.LUID())
-	itf, err := ifId.Interface()
+func ConfigureAlias(_ *slog.Logger, ifName string, addr netip.Addr) error {
+	luid, err := windowsInterfaceLUID(ifName)
 	if err != nil {
 		return err
 	}
-	ifIndex := strconv.FormatUint(uint64(itf.InterfaceIndex), 10)
-
-	if route.Addr().Is6() {
-		return Exec(logger, "route", "add", route.String(), "::", "IF", ifIndex)
-	} else {
-		addr := route.Addr()
-		_, mask, _ := net.ParseCIDR(route.String())
-		maskStr := net.IP(mask.Mask).String()
-		return Exec(logger, "route", "add", addr.String(), "mask", maskStr, "0.0.0.0", "IF", ifIndex)
+	if err := luid.AddIPAddress(state.AddrToPrefix(addr)); err != nil {
+		return fmt.Errorf("add address %s to %s: %w", addr, ifName, err)
 	}
+	return nil
 }
 
-func RemoveRoute(logger *slog.Logger, dev polyamide.TUNDevice, itfName string, route netip.Prefix) error {
-	native, ok := dev.(interface{ LUID() uint64 })
-	if !ok {
-		return fmt.Errorf("TUN device does not expose a Windows LUID")
-	}
-	ifId := wintypes.LUID(native.LUID())
-	itf, err := ifId.Interface()
+func RemoveAlias(_ *slog.Logger, ifName string, addr netip.Addr) error {
+	luid, err := windowsInterfaceLUID(ifName)
 	if err != nil {
 		return err
 	}
-	ifIndex := strconv.FormatUint(uint64(itf.InterfaceIndex), 10)
-
-	if route.Addr().Is6() {
-		return Exec(logger, "route", "delete", route.String(), "::", "IF", ifIndex)
-	} else {
-		addr := route.Addr()
-		_, mask, _ := net.ParseCIDR(route.String())
-		maskStr := net.IP(mask.Mask).String()
-		return Exec(logger, "route", "delete", addr.String(), "mask", maskStr, "0.0.0.0", "IF", ifIndex)
+	if err := luid.DeleteIPAddress(state.AddrToPrefix(addr)); err != nil {
+		return fmt.Errorf("delete address %s from %s: %w", addr, ifName, err)
 	}
+	return nil
+}
+
+func ConfigureRoute(_ *slog.Logger, dev polyamide.TUNDevice, ifName string, prefix netip.Prefix) error {
+	luid, nextHop, err := windowsRouteTarget(dev, ifName, prefix)
+	if err != nil {
+		return err
+	}
+	if err := luid.AddRoute(prefix, nextHop, 1); err != nil {
+		return fmt.Errorf("add route %s via interface %s: %w", prefix, ifName, err)
+	}
+	return nil
+}
+
+func RemoveRoute(_ *slog.Logger, dev polyamide.TUNDevice, ifName string, prefix netip.Prefix) error {
+	luid, nextHop, err := windowsRouteTarget(dev, ifName, prefix)
+	if err != nil {
+		return err
+	}
+	if err := luid.DeleteRoute(prefix, nextHop); err != nil {
+		return fmt.Errorf("delete route %s via interface %s: %w", prefix, ifName, err)
+	}
+	return nil
+}
+
+func windowsInterfaceLUID(ifName string) (winipcfg.LUID, error) {
+	interfaces, err := winipcfg.GetIfTable2Ex(winipcfg.MibIfEntryNormalWithoutStatistics)
+	if err != nil {
+		return 0, fmt.Errorf("find interface %s: %w", ifName, err)
+	}
+	for i := range interfaces {
+		if strings.EqualFold(interfaces[i].Alias(), ifName) {
+			return interfaces[i].InterfaceLUID, nil
+		}
+	}
+	return 0, fmt.Errorf("interface %s not found", ifName)
+}
+
+func windowsRouteTarget(dev polyamide.TUNDevice, ifName string, prefix netip.Prefix) (winipcfg.LUID, netip.Addr, error) {
+	native, ok := dev.(interface{ LUID() uint64 })
+	if !ok {
+		return 0, netip.Addr{}, fmt.Errorf("TUN interface %s does not expose a Windows LUID", ifName)
+	}
+	luid := winipcfg.LUID(native.LUID())
+	if luid == 0 {
+		return 0, netip.Addr{}, fmt.Errorf("TUN interface %s has no Windows LUID", ifName)
+	}
+	// An unspecified next hop of the matching family marks an on-link route.
+	nextHop := netip.IPv6Unspecified()
+	if prefix.Addr().Is4() {
+		nextHop = netip.IPv4Unspecified()
+	}
+	return luid, nextHop, nil
 }
