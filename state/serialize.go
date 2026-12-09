@@ -27,3 +27,20 @@ func (k *NyPublicKey) UnmarshalText(text []byte) error {
 	*k = NyPublicKey(data)
 	return nil
 }
+
+func (k NyPresharedKey) MarshalText() ([]byte, error) {
+	return []byte(base64.StdEncoding.EncodeToString(k[:])), nil
+}
+
+// UnmarshalText keeps the key out of its errors, since the key is secret.
+func (k *NyPresharedKey) UnmarshalText(text []byte) error {
+	data, err := base64.StdEncoding.DecodeString(string(text))
+	if err != nil {
+		return fmt.Errorf("failed to decode preshared key: invalid base64")
+	}
+	if len(data) != len(k) {
+		return fmt.Errorf("preshared key must decode to %d bytes, got %d", len(k), len(data))
+	}
+	*k = NyPresharedKey(data)
+	return nil
+}

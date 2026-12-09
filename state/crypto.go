@@ -9,6 +9,17 @@ import (
 type NyPrivateKey [device.NoisePrivateKeySize]byte
 type NyPublicKey [device.NoisePublicKeySize]byte
 
+// NyPresharedKey is a symmetric key that every link in a network mixes into its handshakes.
+type NyPresharedKey [device.NoisePresharedKeySize]byte
+
+func GeneratePresharedKey() NyPresharedKey {
+	var key NyPresharedKey
+	if _, err := rand.Read(key[:]); err != nil {
+		panic(err)
+	}
+	return key
+}
+
 func GenerateKey() NyPrivateKey {
 	key := make([]byte, device.NoisePrivateKeySize)
 

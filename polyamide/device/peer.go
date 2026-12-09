@@ -357,6 +357,18 @@ func (peer *Peer) SetPreferRoaming(val bool) {
 	peer.endpoints.preferRoaming = val
 }
 
+// SetPresharedKey sets the key used by later handshakes and reports whether it changed.
+// Existing sessions keep their keys until they expire or ExpireCurrentKeypairs is called.
+func (peer *Peer) SetPresharedKey(key NoisePresharedKey) bool {
+	peer.handshake.mutex.Lock()
+	defer peer.handshake.mutex.Unlock()
+	if peer.handshake.presharedKey == key {
+		return false
+	}
+	peer.handshake.presharedKey = key
+	return true
+}
+
 func (peer *Peer) GetPreferRoaming() bool {
 	peer.handshake.mutex.RLock()
 	defer peer.handshake.mutex.RUnlock()

@@ -93,6 +93,9 @@ func AddrToPrefix(addr netip.Addr) netip.Prefix {
 }
 
 func CentralConfigValidator(cfg *CentralCfg) error {
+	if cfg.PresharedKey != nil && *cfg.PresharedKey == (NyPresharedKey{}) {
+		return fmt.Errorf("preshared_key is all zeros; generate one with `nylon genpsk` or remove it")
+	}
 	nodes := make([]string, 0)
 	for _, node := range cfg.Routers {
 		err := NameValidator(string(node.Id))

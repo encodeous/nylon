@@ -59,6 +59,11 @@ dist:
     - file:central.nybundle          # local file
     - https://static.example.com/network1.nybundle # remote URL (HTTP GET)
 
+# --- Pre-shared Key (optional) ---
+# A central symmetric key on top of the WireGuard elliptic curve cryptography for the entire network. It adds post-quantum resistance, and is recommended.
+# Generate one with `nylon genpsk`.
+preshared_key: so0mhl74F7dWTkbbW6CUdE1DDV4k/nOEU1xsV1Sr/7k=
+
 # --- Routers ---
 # Active nylon nodes that participate in routing and can forward traffic.
 routers:

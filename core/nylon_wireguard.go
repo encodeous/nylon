@@ -151,6 +151,10 @@ func (n *Nylon) SyncWireGuard() error {
 		desired[peer] = ncfg.PubKey
 	}
 
+	var psk device.NoisePresharedKey
+	if n.CentralCfg.PresharedKey != nil {
+		psk = device.NoisePresharedKey(*n.CentralCfg.PresharedKey)
+	}
 	// Prepare every desired peer before removing any old peer. In particular,
 	// public-key rotation must keep the old peer alive until the forwarding
 	// table has been rebound to the replacement.
@@ -164,7 +168,12 @@ func (n *Nylon) SyncWireGuard() error {
 			if err != nil {
 				return err
 			}
+			wgPeer.SetPresharedKey(psk)
 			wgPeer.Start()
+		} else if wgPeer.SetPresharedKey(psk) {
+			// Sessions from the old key would last until the next rekey.
+			// Expire them so the next packet starts a handshake with the new key.
+			wgPeer.ExpireCurrentKeypairs()
 		}
 		if n.IsClient(peer) {
 			wgPeer.SetPreferRoaming(true)
