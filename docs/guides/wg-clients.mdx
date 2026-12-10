@@ -73,9 +73,12 @@ graph LR
 
    [Peer]
    PublicKey = <GATEWAY_NODE_PUBLIC_KEY>
+   PresharedKey = <NETWORK_PRESHARED_KEY> # only if central.yaml sets preshared_key
    Endpoint = gateway.example.com:57175
    AllowedIPs = 10.0.0.0/24 # or whatever you want to route through nylon
    ```
+
+   If `central.yaml` sets `preshared_key`, the client must use the same key, or its handshakes fail.
 
 </Steps>
 
