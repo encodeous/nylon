@@ -134,6 +134,10 @@ func (n *Nylon) releaseMovedKeys(ids []state.NodeId) error {
 // transport the node's endpoints, best first.
 func (n *Nylon) syncNode(id state.NodeId) (map[polyamide.Transport]polyamide.Peer, []neighbourLink, error) {
 	cfg := n.GetNode(id)
+	var psk polyamide.PresharedKey
+	if n.CentralCfg.PresharedKey != nil {
+		psk = polyamide.PresharedKey(*n.CentralCfg.PresharedKey)
+	}
 	peers := make(map[polyamide.Transport]polyamide.Peer)
 	var links []neighbourLink
 	for _, config := range n.configuredLinks(id) {
@@ -144,7 +148,7 @@ func (n *Nylon) syncNode(id state.NodeId) (map[polyamide.Transport]polyamide.Pee
 		peer := peers[transport]
 		if peer == nil {
 			var err error
-			peer, err = transport.PreparePeer(n.Context, polyamide.PeerConfig{ID: string(id), PublicKey: polyamide.PublicKey(cfg.PubKey), Passive: n.IsClient(id)})
+			peer, err = transport.PreparePeer(n.Context, polyamide.PeerConfig{ID: string(id), PublicKey: polyamide.PublicKey(cfg.PubKey), PresharedKey: psk, Passive: n.IsClient(id)})
 			if err != nil {
 				return nil, nil, err
 			}

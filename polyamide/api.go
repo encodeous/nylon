@@ -37,10 +37,16 @@ const KeySize = 32
 type PublicKey [KeySize]byte
 type PrivateKey [KeySize]byte
 
+// PresharedKey is a symmetric secret mixed into the handshake. The zero key means none.
+type PresharedKey [KeySize]byte
+
+// Changing a peer's PresharedKey keeps its handle and takes effect from the next handshake,
+// which the transport starts promptly.
 type PeerConfig struct {
-	ID        string
-	PublicKey PublicKey
-	Passive   bool
+	ID           string
+	PublicKey    PublicKey
+	PresharedKey PresharedKey
+	Passive      bool
 }
 
 // The transport owns Payload. Copy it to keep it after the callback returns.

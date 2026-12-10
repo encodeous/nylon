@@ -24,6 +24,19 @@ var genKeyCmd = &cobra.Command{
 	GroupID: "init",
 }
 
+var genPSKCmd = &cobra.Command{
+	Use:   "genpsk",
+	Short: "Generates a new network-wide pre-shared key for preshared_key in central.yaml.",
+	Run: func(cmd *cobra.Command, args []string) {
+		psk, err := state.GeneratePresharedKey().MarshalText()
+		if err != nil {
+			panic(err)
+		}
+		fmt.Println(string(psk))
+	},
+	GroupID: "init",
+}
+
 var pubKeyCmd = &cobra.Command{
 	Use:   "pubkey",
 	Short: "Derives the public key from a provided private key.",
@@ -87,6 +100,7 @@ func init() {
 	// wireguard-style key generation
 	rootCmd.AddCommand(genKeyCmd)
 	rootCmd.AddCommand(pubKeyCmd)
+	rootCmd.AddCommand(genPSKCmd)
 
 	// combined key generation and pubkey derivation
 	rootCmd.AddCommand(keyCmd)

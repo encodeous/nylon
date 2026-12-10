@@ -39,6 +39,9 @@ type CentralCfg struct {
 	Graph      []string
 	Timestamp  int64
 	ExcludeIPs []netip.Prefix `yaml:"exclude_ips,omitempty"` // split tunnel, default excluded ip ranges for the whole network, if empty, all advertised prefixes will be included
+
+	// PresharedKey is passed to WireGuard
+	PresharedKey *NyPresharedKey `yaml:"preshared_key,omitempty"`
 }
 
 // LocalCfg represents local node-level configuration
