@@ -1,0 +1,71 @@
+name: Debian Package
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "packaging/deb/**"
+      - ".github/workflows/deb.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "packaging/deb/**"
+      - ".github/workflows/deb.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  ubuntu:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v4
+        with:
+          go-version-file: go.mod
+      - name: Run shellcheck
+        run: cd packaging/deb && shellcheck build.sh postinst prerm postrm
+      - name: Build
+        run: |
+          go build -o nylon .
+          packaging/deb/build.sh nylon v0.0.1 amd64
+      - name: Install without configs
+        run: |
+          # a pre-existing config dir must still end up root-only
+          sudo mkdir -m 0755 /etc/nylon
+          sudo apt-get install -y ./nylon-linux-amd64.deb
+          nylon version
+          systemctl is-enabled nylon
+          test "$(systemctl is-active nylon)" = inactive
+          test "$(sudo stat -c %a /etc/nylon)" = 700
+      - name: Start service with a single-node config
+        run: |
+          key=$(nylon key 2>pub)
+          printf 'id: ci\nkey: %s\nport: 57175\n' "$key" | sudo tee /etc/nylon/node.yaml >/dev/null
+          printf 'routers:\n  - id: ci\n    pubkey: %s\n    addresses: [10.99.0.1]\n' "$(cat pub)" | sudo tee /etc/nylon/central.yaml >/dev/null
+          sudo nylon verify /etc/nylon/central.yaml --node /etc/nylon/node.yaml
+          sudo systemctl start nylon
+          sleep 2
+          ip -br addr | grep 10.99.0.1
+      - name: Upgrade restarts the service
+        run: |
+          pid=$(systemctl show -p MainPID --value nylon)
+          packaging/deb/build.sh nylon v0.0.2 amd64
+          sudo apt-get install -y ./nylon-linux-amd64.deb
+          # restarted once and not crash-looping
+          sleep 2
+          new=$(systemctl show -p MainPID --value nylon)
+          sleep 10
+          test "$new" != 0
+          test "$new" != "$pid"
+          test "$(systemctl show -p MainPID --value nylon)" = "$new"
+      - name: Remove
+        run: |
+          sudo apt-get remove -y nylon-wg
+          test "$(systemctl is-active nylon)" != active
+          if ip link show nylon 2>/dev/null; then exit 1; fi
+          test ! -e /usr/bin/nylon
+          sudo test -f /etc/nylon/node.yaml
+      - name: Logs
+        if: failure()
+        run: sudo journalctl -u nylon --no-pager

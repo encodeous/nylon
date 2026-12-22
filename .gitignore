@@ -24,6 +24,7 @@ go.work.sum
 
 .DS_Store
 nylon
+*.deb
 
 central.key
 central.yaml
