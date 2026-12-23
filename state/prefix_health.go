@@ -137,10 +137,14 @@ type pingPrefixHealthMonitor struct {
 }
 
 func (p *pingPrefixHealthMonitor) GetMetric() uint32 {
+	metric := p.lastMetric.Load()
+	if metric == INF {
+		return INF
+	}
 	if p.hasMetricOverride {
 		return p.metricOverride
 	}
-	return p.lastMetric.Load()
+	return metric
 }
 
 func (p *pingPrefixHealthMonitor) Stop() {
